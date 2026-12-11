@@ -155,7 +155,7 @@ Container Registry GitLab с тегом полного SHA коммита и н�
 к GitLab, Registry, Keycloak и Grafana. Я подключила экспортёр, который
 читал `stub_status` по внутренней сети, а когда открыла Targets в
 Prometheus, увидела, что цель `nginx` была в статусе `UP` и метрики
-собирались. [Настройки Prometheus](monitoring/prometheus/prometheus.yml).
+собирались.
 
 ![Prometheus получает метрики от экспортёра nginx](screenshots/18-prometheus-target.png)
 
@@ -164,13 +164,11 @@ Prometheus, увидела, что цель `nginx` была в статусе `
 состояния, чтобы было видно, как нагрузка менялась со временем.
 Во время проверки nginx был доступен, а на графиках за последние
 15 минут я увидела короткий рост числа запросов и соединений.
-[Дашборд Grafana](monitoring/grafana/dashboards/chainwise-nginx.json).
 
 ![Дашборд nginx с доступностью, запросами и соединениями](screenshots/19-nginx-dashboard.png)
 
 Я добавила в Prometheus три правила и проверила, что все они
 загрузились, а на момент проверки были в состоянии `inactive`.
-[Правила алертов](monitoring/prometheus/alerts.yml).
 
 1. Для доступности я взяла `nginx_up` и включила алерт, если nginx
    недоступен или метрики экспортёра не собираются в течение минуты,
