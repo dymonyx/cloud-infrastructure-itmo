@@ -1,0 +1,12 @@
+[[runners]]
+  limit = 2
+  request_concurrency = 2
+  [runners.kubernetes]
+    namespace = "lab10-ci"
+    image = "golang:1.26.2-alpine"
+    cpu_request = "100m"
+    memory_request = "256Mi"
+    automount_service_account_token = false
+    [[runners.kubernetes.host_aliases]]
+      ip = "10.96.10.10"
+      hostnames = ["gitlab.lab10"]

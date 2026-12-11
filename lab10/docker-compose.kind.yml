@@ -1,0 +1,15 @@
+services:
+  nginx:
+    networks:
+      kind-edge:
+        ipv4_address: 172.29.111.2
+  runner-dynamic:
+    networks:
+      kind:
+
+networks:
+  kind:
+    external: true
+  kind-edge:
+    name: chainwise-lab10-kind-edge
+    external: true

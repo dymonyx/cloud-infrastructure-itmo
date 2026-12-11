@@ -1,0 +1,6 @@
+[[runners]]
+  limit = 1
+  [runners.docker]
+    image = "docker:28.5.2-cli"
+    network_mode = "chainwise-lab10-edge"
+    volumes = ["chainwise-lab10-docker-client:/certs/client:ro"]

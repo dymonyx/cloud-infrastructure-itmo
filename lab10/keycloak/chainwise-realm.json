@@ -1,0 +1,57 @@
+{
+  "realm": "chainwise",
+  "displayName": "Chainwise",
+  "enabled": true,
+  "sslRequired": "all",
+  "registrationAllowed": false,
+  "resetPasswordAllowed": false,
+  "loginWithEmailAllowed": true,
+  "bruteForceProtected": true,
+  "clients": [
+    {
+      "clientId": "gitlab",
+      "name": "GitLab CE",
+      "protocol": "openid-connect",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${GITLAB_OIDC_SECRET}",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "rootUrl": "https://gitlab.lab10",
+      "redirectUris": ["https://gitlab.lab10/users/auth/openid_connect/callback"],
+      "attributes": {"pkce.code.challenge.method": "S256"}
+    },
+    {
+      "clientId": "grafana",
+      "name": "Grafana",
+      "protocol": "openid-connect",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${GRAFANA_OIDC_SECRET}",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "rootUrl": "https://grafana.lab10",
+      "redirectUris": ["https://grafana.lab10/login/generic_oauth"],
+      "attributes": {"pkce.code.challenge.method": "S256"}
+    }
+  ],
+  "users": [
+    {
+      "username": "developer",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Разработчик",
+      "lastName": "Chainwise",
+      "email": "developer@chainwise.lab10",
+      "credentials": [
+        {"type": "password", "value": "${KEYCLOAK_DEVELOPER_PASSWORD}", "temporary": false}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,180 @@
+name: chainwise-lab10
+
+services:
+  nginx:
+    image: nginx:1.28.0-alpine
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:80:80"
+      - "127.0.0.1:443:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/proxy.conf:/etc/nginx/proxy.conf:ro
+      - ./nginx/admin.conf:/etc/nginx/admin.conf:ro
+      - ./runtime/tls:/etc/nginx/tls:ro
+    networks:
+      edge:
+        aliases:
+          - gitlab.lab10
+          - registry.lab10
+          - keycloak.lab10
+          - grafana.lab10
+      admin:
+
+  gitlab:
+    image: gitlab/gitlab-ce:18.11.0-ce.0
+    restart: unless-stopped
+    hostname: gitlab.lab10
+    shm_size: 256m
+    environment:
+      GITLAB_OIDC_SECRET: ${GITLAB_OIDC_SECRET:?Run scripts/init.sh}
+      GITLAB_OMNIBUS_CONFIG: "from_file '/etc/gitlab/lab10.rb'"
+    volumes:
+      - gitlab-config:/etc/gitlab
+      - gitlab-data:/var/opt/gitlab
+      - gitlab-logs:/var/log/gitlab
+      - ./gitlab/gitlab.rb:/etc/gitlab/lab10.rb:ro
+      - ./runtime/tls/lab10.crt:/lab10.crt:ro
+    networks: [edge]
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.4.7
+    restart: unless-stopped
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_HOSTNAME: https://keycloak.lab10
+      KC_HTTP_ENABLED: "true"
+      KC_PROXY_HEADERS: xforwarded
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?Run scripts/init.sh}
+      KEYCLOAK_DEVELOPER_PASSWORD: ${KEYCLOAK_DEVELOPER_PASSWORD:?Run scripts/init.sh}
+      GITLAB_OIDC_SECRET: ${GITLAB_OIDC_SECRET:?Run scripts/init.sh}
+      GRAFANA_OIDC_SECRET: ${GRAFANA_OIDC_SECRET:?Run scripts/init.sh}
+    volumes:
+      - keycloak-data:/opt/keycloak/data
+      - ./keycloak/chainwise-realm.json:/opt/keycloak/data/import/chainwise-realm.json:ro
+    networks: [edge]
+
+  grafana:
+    image: grafana/grafana:12.3.0
+    restart: unless-stopped
+    environment:
+      GF_SERVER_ROOT_URL: https://grafana.lab10
+      GF_SECURITY_COOKIE_SECURE: "true"
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_AUTH_BASIC_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_GENERIC_OAUTH_ENABLED: "true"
+      GF_AUTH_GENERIC_OAUTH_NAME: Keycloak
+      GF_AUTH_GENERIC_OAUTH_ALLOW_SIGN_UP: "true"
+      GF_AUTH_GENERIC_OAUTH_CLIENT_ID: grafana
+      GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET: ${GRAFANA_OIDC_SECRET:?Run scripts/init.sh}
+      GF_AUTH_GENERIC_OAUTH_SCOPES: openid profile email
+      GF_AUTH_GENERIC_OAUTH_AUTH_URL: https://keycloak.lab10/realms/chainwise/protocol/openid-connect/auth
+      GF_AUTH_GENERIC_OAUTH_TOKEN_URL: https://keycloak.lab10/realms/chainwise/protocol/openid-connect/token
+      GF_AUTH_GENERIC_OAUTH_API_URL: https://keycloak.lab10/realms/chainwise/protocol/openid-connect/userinfo
+      GF_AUTH_GENERIC_OAUTH_TLS_CLIENT_CA: /etc/grafana/lab10.crt
+      GF_AUTH_GENERIC_OAUTH_USE_PKCE: "true"
+      GF_AUTH_GENERIC_OAUTH_LOGIN_ATTRIBUTE_PATH: preferred_username
+      GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_PATH: "'Viewer'"
+      GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_STRICT: "true"
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./runtime/tls/lab10.crt:/etc/grafana/lab10.crt:ro
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    networks: [edge]
+
+  nginx-exporter:
+    image: nginx/nginx-prometheus-exporter:1.5.1
+    restart: unless-stopped
+    command: ["--nginx.scrape-uri=http://nginx:8080/stub_status"]
+    networks: [edge]
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:9098:9090"
+    volumes:
+      - ./monitoring/prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+    networks: [edge]
+
+  admin-check:
+    image: curlimages/curl:8.12.1
+    profiles: [checks]
+    volumes:
+      - ./runtime/tls/lab10.crt:/etc/lab10.crt:ro
+    networks: [admin]
+
+  build-docker:
+    image: docker:28.5.2-dind
+    restart: unless-stopped
+    profiles: [ci]
+    privileged: true
+    environment:
+      DOCKER_TLS_CERTDIR: /certs
+      DOCKER_TLS_SAN: DNS:docker
+    volumes:
+      - docker-client:/certs/client
+      - docker-data:/var/lib/docker
+      - ./runtime/tls/lab10.crt:/etc/docker/certs.d/registry.lab10/ca.crt:ro
+      - ./runtime/tls/lab10.crt:/etc/docker/certs.d/gitlab.lab10/ca.crt:ro
+    healthcheck:
+      test: ["CMD", "docker", "info"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    networks:
+      edge:
+        aliases: [docker]
+
+  runner-static:
+    image: gitlab/gitlab-runner:alpine-v18.11.0
+    restart: unless-stopped
+    profiles: [ci]
+    volumes:
+      - static-runner:/etc/gitlab-runner
+      - ./runners/static.toml:/runner-template.toml:ro
+      - ./runtime/tls/lab10.crt:/lab10.crt:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      build-docker:
+        condition: service_healthy
+    networks: [edge]
+
+  runner-dynamic:
+    image: gitlab/gitlab-runner:alpine-v18.11.0
+    restart: unless-stopped
+    profiles: [ci]
+    environment:
+      KUBECONFIG: /kind/internal.kubeconfig
+    volumes:
+      - dynamic-runner:/etc/gitlab-runner
+      - ./runners/dynamic.toml:/runner-template.toml:ro
+      - ./runtime/kind:/kind:ro
+      - ./runtime/tls/lab10.crt:/lab10.crt:ro
+    networks: [edge]
+
+networks:
+  edge:
+    name: chainwise-lab10-edge
+  admin:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.29.110.0/24
+
+volumes:
+  gitlab-config:
+  gitlab-data:
+  gitlab-logs:
+  keycloak-data:
+  grafana-data:
+  prometheus-data:
+  docker-client:
+    name: chainwise-lab10-docker-client
+  docker-data:
+  static-runner:
+  dynamic-runner:

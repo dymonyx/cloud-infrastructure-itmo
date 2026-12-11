@@ -1,0 +1,29 @@
+groups:
+  - name: chainwise-nginx
+    rules:
+      - alert: ChainwiseNginxUnavailable
+        expr: nginx_up{job="nginx"} == 0 or up{job="nginx"} == 0 or absent(up{job="nginx"})
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Потеряна видимость nginx"
+          description: "Проверь доступность nginx и экспортера через внутреннюю сеть стенда."
+
+      - alert: ChainwiseNginxHighRequestRate
+        expr: rate(nginx_http_requests_total{job="nginx"}[1m]) > 25
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Растёт частота запросов к nginx"
+          description: "Больше 25 запросов в секунду в течение двух минут."
+
+      - alert: ChainwiseNginxHighActiveConnections
+        expr: nginx_connections_active{job="nginx"} > 100
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "У nginx накопилось много активных соединений"
+          description: "Открыто больше 100 соединений в течение двух минут."

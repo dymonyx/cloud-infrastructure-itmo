@@ -1,0 +1,62 @@
+stages:
+  - check
+  - publish
+
+variables:
+  LAB10_POD_DEMO_SECONDS: "45"
+
+.go-on-kind:
+  stage: check
+  image: golang:1.26.2-alpine
+  tags: [chainwise-kubernetes]
+  before_script:
+    - cd "$(dirname "$CI_CONFIG_PATH")/service"
+    - sleep "$LAB10_POD_DEMO_SECONDS"
+
+go-tests:
+  extends: .go-on-kind
+  script:
+    - go test ./...
+
+go-vet:
+  extends: .go-on-kind
+  script:
+    - go vet ./...
+
+.docker-on-static:
+  image: docker:28.5.2-cli
+  tags: [chainwise-docker]
+  variables:
+    DOCKER_HOST: tcp://docker:2376
+    DOCKER_TLS_VERIFY: "1"
+    DOCKER_CERT_PATH: /certs/client
+  before_script:
+    - export BUILD_IMAGE="chainwise/bike-api:pipeline-$CI_PIPELINE_ID"
+    - docker info --format '{{.ServerVersion}}'
+
+docker-build-and-smoke:
+  extends: .docker-on-static
+  stage: check
+  script:
+    - |
+      docker build --pull --build-arg "BUILD_PIPELINE_ID=$CI_PIPELINE_ID" \
+        --label "org.opencontainers.image.revision=$CI_COMMIT_SHA" \
+        --tag "$BUILD_IMAGE" "$(dirname "$CI_CONFIG_PATH")/service"
+    - |
+      container_id=$(docker run --detach --rm "$BUILD_IMAGE")
+      trap 'docker rm -f "$container_id" >/dev/null 2>&1 || true' EXIT
+      docker run --rm --network "container:$container_id" curlimages/curl:8.12.1 \
+        --fail --silent --show-error --retry 10 --retry-delay 1 --retry-connrefused \
+        http://127.0.0.1:8081/healthz
+
+publish-image:
+  extends: .docker-on-static
+  stage: publish
+  script:
+    - export DOCKER_CONFIG="$(mktemp -d)"
+    - trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+    - printf '%s' "$CI_REGISTRY_PASSWORD" | docker login --username "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+    - docker tag "$BUILD_IMAGE" "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA"
+    - docker push "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA"
+    - docker tag "$BUILD_IMAGE" "$CI_REGISTRY_IMAGE:pipeline-$CI_PIPELINE_ID"
+    - docker push "$CI_REGISTRY_IMAGE:pipeline-$CI_PIPELINE_ID"
