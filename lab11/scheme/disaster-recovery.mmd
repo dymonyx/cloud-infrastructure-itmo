@@ -1,0 +1,82 @@
+flowchart TB
+    client(["Пользователи Chainwise"])
+    dns["Route 53<br/>Фронтенд в обоих регионах<br/>API переключается по готовности"]
+    client --> dns
+
+    subgraph main["Основной регион A · VPC 10.100.0.0/16"]
+        direction TB
+        iga["Internet Gateway A"]
+        alva["Публичный ALB A<br/>Зоны AZ1, AZ2, AZ3"]
+        iga --> alva
+        subgraph a1["Зона AZ1"]
+            aa1["Фронтенд и API AZ1"]
+            da1[("PostgreSQL writer")]
+            na1["NAT AZ1"]
+        end
+        subgraph a2["Зона AZ2"]
+            aa2["Фронтенд и API AZ2"]
+            da2[("Синхронный standby")]
+            na2["NAT AZ2"]
+        end
+        subgraph a3["Зона AZ3"]
+            aa3["Фронтенд и API AZ3"]
+            na3["NAT AZ3"]
+        end
+        alva --> aa1 & aa2 & aa3
+        aa1 & aa2 & aa3 --> dbendpoint["Региональный адрес записи RDS"]
+        dbendpoint --> da1
+        dbendpoint -. при отказе writer .-> da2
+        da1 -->|синхронно| da2
+        aa1 -. исходящие запросы .-> na1
+        aa2 -. исходящие запросы .-> na2
+        aa3 -. исходящие запросы .-> na3
+        na1 & na2 & na3 --> iga
+    end
+
+    subgraph spare["Резервный регион B · VPC 10.101.0.0/16"]
+        direction TB
+        igb["Internet Gateway B"]
+        alb["Публичный ALB B<br/>Зоны AZ1 и AZ2"]
+        igb --> alb
+        subgraph b1["Зона AZ1"]
+            bb1["Фронтенд и тёплый API AZ1"]
+            db1[("Реплика RDS<br/>Будущий writer")]
+            nb1["NAT AZ1"]
+        end
+        subgraph b2["Зона AZ2"]
+            bb2["Фронтенд и тёплый API AZ2"]
+            db2[("Синхронный standby<br/>резервной базы")]
+            nb2["NAT AZ2"]
+        end
+        alb --> bb1 & bb2
+        bb1 & bb2 -->|после промоушена| db1
+        db1 -->|синхронно| db2
+        bb1 -. исходящие запросы .-> nb1
+        bb2 -. исходящие запросы .-> nb2
+        nb1 & nb2 --> igb
+    end
+
+    dns -->|health check A| iga
+    dns -->|health check B| igb
+    dbendpoint ==>|асинхронная репликация| db1
+
+    ctrl["Автоматика DR в A и B<br/>Блокировка записи и промоушен"]
+    lease[("DynamoDB MRSC<br/>Право записи A или B")]
+    ctrl --> lease
+    dbendpoint -. состояние и lag .-> ctrl
+    ctrl -. открытие записи и готовности API .-> db1
+
+    subgraph recovery["Отдельная площадка для бэкапов и свидетеля"]
+        direction TB
+        witness["Региональный свидетель MRSC"]
+        pitr[("Снимки и журнал RDS для PITR")]
+        vault[("Защищённое хранилище копий")]
+        isolated[("Изолированное восстановление")]
+        pitr & vault --> isolated
+    end
+
+    lease --- witness
+    dbendpoint -. автоматические копии и журналы .-> pitr
+    db1 -. копии после смены writer .-> pitr
+    dbendpoint -. еженедельные копии .-> vault
+    db1 -. копии после смены writer .-> vault
