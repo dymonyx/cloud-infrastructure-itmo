@@ -1,0 +1,122 @@
+name: chainwise-lab12
+
+x-gitlab-read: &gitlab-read
+  networks: [default, gitlab-edge]
+  volumes:
+    - ./runtime/gitlab-token:/run/chainwise-gitlab/token:ro
+    - ./runtime/gitlab-ca.crt:/run/chainwise-gitlab/ca.crt:ro
+
+services:
+  n8n:
+    image: n8nio/n8n:3.5.6@sha256:9a233a6b05e1265c17b6969e4e8514529981cb2b9711c8b8e3d5be2b6b44eb03
+    networks:
+      default:
+      gitlab-edge:
+        aliases: [n8n.lab12]
+    ports:
+      - "127.0.0.1:5678:5678"
+    environment:
+      N8N_HOST: localhost
+      N8N_PROTOCOL: http
+      WEBHOOK_URL: http://localhost:5678/
+      N8N_EDITOR_BASE_URL: http://localhost:5678/
+      N8N_SECURE_COOKIE: "false"
+      N8N_METRICS: "true"
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_PERSONALIZATION_ENABLED: "false"
+      N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS: "true"
+      EXECUTIONS_DATA_SAVE_ON_SUCCESS: all
+      EXECUTIONS_DATA_SAVE_ON_ERROR: all
+      EXECUTIONS_DATA_PRUNE: "false"
+      GENERIC_TIMEZONE: Europe/Moscow
+      NODE_OPTIONS: --max-old-space-size=416
+    volumes:
+      - n8n-data:/home/node/.n8n
+      - ./workflow.json:/lab/workflow.json:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5678/healthz/readiness').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 3s
+      timeout: 2s
+      retries: 30
+    depends_on:
+      - qa-agent
+
+  mcp-releases:
+    <<: *gitlab-read
+    image: chainwise-lab12-mcp:local
+    build: ./mcp
+    command: ["repository"]
+
+  mcp-quality:
+    <<: *gitlab-read
+    image: chainwise-lab12-mcp:local
+    command: ["quality"]
+    volumes:
+      - ./runtime/review-token:/run/chainwise-gitlab/token:ro
+      - ./runtime/gitlab-ca.crt:/run/chainwise-gitlab/ca.crt:ro
+
+  qa-agent:
+    image: chainwise-lab12-mcp:local
+    entrypoint: ["python", "agent.py"]
+    depends_on:
+      - mcp-releases
+      - mcp-quality
+      - ollama
+
+  ollama:
+    image: ollama/ollama@sha256:d7edb5650ebf7affccf385e66c64dd65c73bb4d49b8d56f9d1250f5873ffcc06
+    environment:
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_MAX_LOADED_MODELS: "1"
+      OLLAMA_CONTEXT_LENGTH: "4096"
+      OLLAMA_KEEP_ALIVE: 2m
+      OLLAMA_NO_CLOUD: "1"
+    volumes:
+      - ollama-data:/root/.ollama
+
+  exporter:
+    image: python:3.12-alpine
+    user: "1000:1000"
+    command: ["python", "/lab/exporter.py"]
+    volumes:
+      - n8n-data:/data:ro
+      - ./monitoring/exporter.py:/lab/exporter.py:ro
+    depends_on:
+      n8n:
+        condition: service_healthy
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    ports:
+      - "127.0.0.1:9092:9090"
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=7d"]
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus-data:/prometheus
+
+  grafana:
+    image: grafana/grafana:12.3.0
+    ports:
+      - "127.0.0.1:3012:3000"
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_SECURITY_ADMIN_PASSWORD: chainwise-lab12-local
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/release-readiness.json
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+
+networks:
+  gitlab-edge:
+    external: true
+    name: chainwise-lab10-edge
+
+volumes:
+  n8n-data:
+  ollama-data:
+  prometheus-data:

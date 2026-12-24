@@ -1,0 +1,201 @@
+{
+  "uid": "chainwise-review",
+  "title": "Chainwise · Ревью Merge Request",
+  "schemaVersion": 41,
+  "timezone": "browser",
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
+  "refresh": "10s",
+  "tags": [
+    "Chainwise",
+    "n8n"
+  ],
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Опубликованные ревью",
+      "description": "Количество комментариев бота в GitLab.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom-chainwise-release"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "chainwise_mr_reviews_total",
+          "legendFormat": "Ревью",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom-chainwise-release"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 14,
+            "lineInterpolation": "stepAfter"
+          },
+          "decimals": 0
+        }
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      }
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Замечания и ошибки n8n",
+      "description": "Замечания о расхождении маршрутов и ошибки самого процесса считаются отдельно.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom-chainwise-release"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "chainwise_mr_findings_total",
+          "legendFormat": "Замечания",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom-chainwise-release"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "chainwise_mr_errors_total",
+          "legendFormat": "Ошибки n8n",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom-chainwise-release"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "orange"
+          },
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 14,
+            "lineInterpolation": "stepAfter"
+          },
+          "decimals": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Ошибки n8n"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      }
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Длительность ревью",
+      "description": "Время от получения события до публикации комментария в GitLab.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom-chainwise-release"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 9,
+        "w": 24,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "chainwise_mr_duration_seconds",
+          "legendFormat": "Время выполнения",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom-chainwise-release"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "green"
+          },
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 14,
+            "lineInterpolation": "stepAfter"
+          }
+        }
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      }
+    }
+  ]
+}

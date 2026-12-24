@@ -1,0 +1,18 @@
+groups:
+  - name: chainwise-review
+    rules:
+      - alert: ChainwiseReviewBurst
+        expr: increase(chainwise_mr_reviews_total[5m]) > 10
+        for: 30s
+        annotations:
+          summary: "За пять минут опубликовано больше десяти ревью"
+      - alert: ChainwiseReviewErrors
+        expr: increase(chainwise_mr_errors_total[10m]) >= 2
+        for: 30s
+        annotations:
+          summary: "Минимум два сбоя процесса ревью за десять минут"
+      - alert: ChainwiseReviewSlow
+        expr: chainwise_mr_duration_seconds > 45
+        for: 30s
+        annotations:
+          summary: "Последнее ревью заняло больше 45 секунд"

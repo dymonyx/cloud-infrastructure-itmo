@@ -1,0 +1,198 @@
+[
+  {
+    "updatedAt": "2026-12-24T12:46:18.823Z",
+    "createdAt": "2026-12-24T12:46:18.823Z",
+    "id": "ChainwiseReview12",
+    "name": "Chainwise · Ревью Merge Request",
+    "description": null,
+    "active": true,
+    "isArchived": false,
+    "nodes": [
+      {
+        "name": "GitLab · Merge Request",
+        "type": "n8n-nodes-base.webhook",
+        "typeVersion": 2.3,
+        "position": [
+          -650,
+          0
+        ],
+        "parameters": {
+          "httpMethod": "POST",
+          "path": "chainwise-review",
+          "authentication": "headerAuth",
+          "responseMode": "onReceived",
+          "options": {}
+        },
+        "id": "2e55d204-954e-4bfd-a899-4d0b0aa01865",
+        "webhookId": "da546b7c-0d2e-4eee-95d3-7b75e42e1bdf",
+        "credentials": {
+          "httpHeaderAuth": {
+            "id": "ChainwiseGitLabHook",
+            "name": "GitLab MR webhook"
+          }
+        }
+      },
+      {
+        "name": "Проверить событие",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          -400,
+          0
+        ],
+        "parameters": {
+          "jsCode": "const {object_kind,project,object_attributes:mr} = $json.body;\nif (object_kind !== 'merge_request' || project?.path_with_namespace !== 'root/chainwise-bike-api' ||\n    mr?.state !== 'opened' || mr.target_branch !== 'main' ||\n    mr.source_project_id !== mr.target_project_id ||\n    !(mr.action === 'open' || (mr.action === 'update' && mr.oldrev))) return [];\nconst sha = mr.last_commit?.id;\nif (!/^[0-9a-f]{40}$/.test(sha) || !Number.isSafeInteger(mr.iid)) throw new Error('Не получены номер MR и SHA');\nreturn [{json:{mr:String(mr.iid), sha, branch:mr.source_branch, action:mr.action}}];"
+        },
+        "id": "726a7786-470f-418e-a5ea-1b628f176609"
+      },
+      {
+        "name": "Ревью кода · Qwen",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.2,
+        "position": [
+          -140,
+          0
+        ],
+        "parameters": {
+          "method": "POST",
+          "url": "http://qa-agent:8010/review",
+          "sendBody": true,
+          "specifyBody": "json",
+          "jsonBody": "={{ { mr: $json.mr, sha: $json.sha } }}",
+          "options": {
+            "timeout": 120000
+          }
+        },
+        "id": "8aac0298-bbe4-4577-8540-90fd8fb98b8d",
+        "notesInFlow": true,
+        "notes": "MCP · diff, маршруты и CI"
+      },
+      {
+        "name": "Модель в Ollama",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.2,
+        "position": [
+          120,
+          0
+        ],
+        "parameters": {
+          "url": "http://ollama:11434/api/ps",
+          "options": {
+            "timeout": 6000
+          }
+        },
+        "id": "8ee864b3-af45-458b-839f-175be22a87ef"
+      },
+      {
+        "name": "Сверить результат",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          360,
+          0
+        ],
+        "parameters": {
+          "jsCode": "const event = $('Проверить событие').first().json;\nconst agent = $('Ревью кода · Qwen').first().json;\nconst tools = Object.fromEntries(agent.steps.map(step => [step.tool, step.result]));\nconst routes = tools.get_routes.routes;\nconst probes = tools.get_smoke_checks.probes;\nif (agent.mr !== event.mr || agent.sha !== event.sha || !agent.tokens ||\n    agent.steps.some(s => s.result.sha !== event.sha)) throw new Error('Получена другая версия MR');\nconst missing = probes.filter(p => !routes.some(r => r.path === p.path));\nconst verdict = missing.length ? 'mismatch' : 'aligned';\nif (!probes.length || agent.review.verdict !== verdict) throw new Error('Проверь вывод модели');\nconst probe = missing[0] ?? probes[0];\nconst route = routes.find(r => r.path === probe.path);\nconst clean = s => s.replaceAll('`', '').replace(/\\bregistered_routes\\b/g, 'списка маршрутов сервиса')\n                   .replace(/\\bci_probes\\b/g, 'проверки CI');\nconst status = missing.length ? 'Нужно исправить адрес проверки' : 'Адрес проверки совпадает';\nconst evidence = '`.gitlab-ci.yml`, строка ' + probe.line + ' · `' + probe.path + '`';\nconst location = route ? 'В `main.go` на строке ' + route.line + ' зарегистрирован этот же маршрут.'\n                       : 'Такого маршрута в `main.go` нет.';\nconst body = ['**Ревью Bike API · ' + status + '**', '',\n  clean(agent.review.comment), '', evidence + '. ' + location, '',\n  'Коммит `' + event.sha.slice(0,8) + '` · ' + agent.model\n].join('\\n');\nreturn [{json:{mr:event.mr, sha:event.sha, verdict, body, model:agent.model,\n  loaded:$json.models.some(m => m.name === agent.model), tokens:agent.tokens}}];\n"
+        },
+        "id": "7327eee8-d0cc-407c-ac36-847e9caa290d"
+      },
+      {
+        "name": "Комментарий в GitLab",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.2,
+        "position": [
+          610,
+          0
+        ],
+        "parameters": {
+          "method": "POST",
+          "url": "http://qa-agent:8010/publish",
+          "sendBody": true,
+          "specifyBody": "json",
+          "jsonBody": "={{ { mr: $json.mr, sha: $json.sha, body: $json.body } }}",
+          "options": {
+            "timeout": 120000
+          }
+        },
+        "id": "b0ec736f-73fa-4ddc-b1ac-ad4be1882d11",
+        "notesInFlow": true,
+        "notes": "MCP · post_review"
+      }
+    ],
+    "connections": {
+      "GitLab · Merge Request": {
+        "main": [
+          [
+            {
+              "node": "Проверить событие",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Проверить событие": {
+        "main": [
+          [
+            {
+              "node": "Ревью кода · Qwen",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Ревью кода · Qwen": {
+        "main": [
+          [
+            {
+              "node": "Модель в Ollama",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Модель в Ollama": {
+        "main": [
+          [
+            {
+              "node": "Сверить результат",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Сверить результат": {
+        "main": [
+          [
+            {
+              "node": "Комментарий в GitLab",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      }
+    },
+    "settings": {
+      "executionOrder": "v1",
+      "executionTimeout": 160
+    },
+    "staticData": null,
+    "meta": null,
+    "nodeGroups": [],
+    "pinData": {},
+    "versionId": "a0029722-a695-4cbd-97ae-1d397bb412dc",
+    "activeVersionId": "a0029722-a695-4cbd-97ae-1d397bb412dc",
+    "versionCounter": 1,
+    "triggerCount": 1,
+    "sourceWorkflowId": null,
+    "tags": [],
+    "versionMetadata": {
+      "name": null,
+      "description": null
+    }
+  }
+]
